@@ -1,0 +1,10 @@
+name               = "bp-tracker-worker"
+main               = "src/index.js"
+compatibility_date = "2026-04-06"
+
+# Secrets are set via `wrangler secret put` and are NOT listed here:
+#   SUPABASE_URL
+#   SUPABASE_SERVICE_KEY
+
+[observability]
+enabled = true

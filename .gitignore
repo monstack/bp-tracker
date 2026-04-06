@@ -1,0 +1,17 @@
+# Local Worker secrets — never commit
+worker/.dev.vars
+
+# Frontend config with real credentials — never commit
+frontend/config.js
+
+# Wrangler output
+worker/.wrangler/
+worker/dist/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blood Pressure</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="config.js"></script>
+  <style>
+    body { -webkit-tap-highlight-color: transparent; }
+    input:focus { outline: 3px solid #3b82f6; outline-offset: 2px; }
+    .tab-active   { background-color: #2563eb; color: #fff; }
+    .tab-inactive { background-color: #f3f4f6; color: #374151; }
+    .dur-active   { background-color: #2563eb; color: #fff; }
+    .dur-inactive { background-color: #e5e7eb; color: #374151; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+  <!-- ── Login Screen ──────────────────────────────────────────────────────── -->
+  <div id="login-screen" class="min-h-screen flex items-center justify-center p-6">
+    <main class="bg-white rounded-2xl shadow-md w-full max-w-sm p-8">
+      <h1 class="text-3xl font-bold text-center text-gray-800 mb-2">Blood Pressure</h1>
+      <p class="text-center text-gray-500 mb-8" style="font-size:18px;">Enter your email to sign in</p>
+
+      <label for="email" class="block font-semibold text-gray-700 mb-2" style="font-size:18px;">Email</label>
+      <input id="email" type="email" inputmode="email" placeholder="your@email.com" autocomplete="email"
+        class="w-full border-2 border-gray-300 rounded-xl bg-gray-50 mb-6"
+        style="font-size:20px; padding:14px;" />
+
+      <button id="send-link-btn"
+        class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-colors"
+        style="font-size:22px; min-height:64px;">
+        Send Magic Link
+      </button>
+      <div id="login-feedback" class="hidden text-center mt-6" style="font-size:20px;"></div>
+    </main>
+  </div>
+
+  <!-- ── App Screen ────────────────────────────────────────────────────────── -->
+  <div id="app-screen" class="hidden min-h-screen flex flex-col">
+
+    <!-- Tab nav -->
+    <nav class="flex bg-white border-b border-gray-200 sticky top-0 z-10">
+      <button id="tab-log"     onclick="showTab('log')"     class="flex-1 tab-active     font-bold py-4 transition-colors" style="font-size:18px;">Log</button>
+      <button id="tab-history" onclick="showTab('history')" class="flex-1 tab-inactive font-bold py-4 transition-colors" style="font-size:18px;">History</button>
+      <button id="tab-graph"   onclick="showTab('graph')"   class="flex-1 tab-inactive font-bold py-4 transition-colors" style="font-size:18px;">Graph</button>
+    </nav>
+
+    <!-- ── Panel: Log ──────────────────────────────────────────────────────── -->
+    <section id="panel-log" class="flex-1 flex items-center justify-center p-6">
+      <div class="bg-white rounded-2xl shadow-md w-full max-w-sm p-8">
+        <h2 class="text-2xl font-bold text-center text-gray-800 mb-8">New Reading</h2>
+        <form id="bp-form" novalidate>
+          <div class="mb-6">
+            <label for="sys" class="block font-semibold text-gray-700 mb-2" style="font-size:18px;">Systolic (SYS)</label>
+            <input id="sys" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="120" autocomplete="off"
+              class="w-full border-2 border-gray-300 rounded-xl text-center bg-gray-50"
+              style="font-size:32px; padding:14px; letter-spacing:2px;" />
+          </div>
+          <div class="mb-8">
+            <label for="dia" class="block font-semibold text-gray-700 mb-2" style="font-size:18px;">Diastolic (DIA)</label>
+            <input id="dia" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="80" autocomplete="off"
+              class="w-full border-2 border-gray-300 rounded-xl text-center bg-gray-50"
+              style="font-size:32px; padding:14px; letter-spacing:2px;" />
+          </div>
+          <button id="save-btn" type="submit"
+            class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-colors"
+            style="font-size:22px; min-height:64px;">
+            Save Reading
+          </button>
+        </form>
+        <div id="log-feedback" class="hidden text-center mt-6" style="font-size:22px;"></div>
+      </div>
+    </section>
+
+    <!-- ── Panel: History ──────────────────────────────────────────────────── -->
+    <section id="panel-history" class="hidden flex-1 p-4 overflow-y-auto">
+      <div class="max-w-lg mx-auto">
+        <div id="history-loading" class="text-center text-gray-400 mt-10" style="font-size:18px;">Loading…</div>
+        <div id="history-empty"   class="hidden text-center text-gray-400 mt-10" style="font-size:18px;">No readings yet.</div>
+        <div id="history-list"    class="space-y-3"></div>
+      </div>
+    </section>
+
+    <!-- ── Panel: Graph ────────────────────────────────────────────────────── -->
+    <section id="panel-graph" class="hidden flex-1 p-4 overflow-y-auto">
+      <div class="max-w-lg mx-auto">
+        <!-- Duration filter -->
+        <div class="flex gap-2 mb-4">
+          <button id="dur-7"   onclick="setDuration(7)"    class="flex-1 rounded-xl py-3 font-bold dur-active   transition-colors" style="font-size:16px;">7D</button>
+          <button id="dur-30"  onclick="setDuration(30)"   class="flex-1 rounded-xl py-3 font-bold dur-inactive transition-colors" style="font-size:16px;">30D</button>
+          <button id="dur-90"  onclick="setDuration(90)"   class="flex-1 rounded-xl py-3 font-bold dur-inactive transition-colors" style="font-size:16px;">3M</button>
+          <button id="dur-all" onclick="setDuration(null)" class="flex-1 rounded-xl py-3 font-bold dur-inactive transition-colors" style="font-size:16px;">All</button>
+        </div>
+        <div class="bg-white rounded-2xl shadow-md p-4">
+          <div id="graph-empty" class="hidden text-center text-gray-400 py-8" style="font-size:18px;">No data for this period.</div>
+          <canvas id="bp-chart"></canvas>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ── Edit Modal ────────────────────────────────────────────────────────── -->
+  <div id="edit-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-6 z-50">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-8">
+      <h2 class="text-2xl font-bold text-center text-gray-800 mb-6">Edit Reading</h2>
+      <input type="hidden" id="edit-id" />
+      <div class="mb-6">
+        <label class="block font-semibold text-gray-700 mb-2" style="font-size:18px;">Systolic (SYS)</label>
+        <input id="edit-sys" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off"
+          class="w-full border-2 border-gray-300 rounded-xl text-center bg-gray-50"
+          style="font-size:32px; padding:14px; letter-spacing:2px;" />
+      </div>
+      <div class="mb-6">
+        <label class="block font-semibold text-gray-700 mb-2" style="font-size:18px;">Diastolic (DIA)</label>
+        <input id="edit-dia" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off"
+          class="w-full border-2 border-gray-300 rounded-xl text-center bg-gray-50"
+          style="font-size:32px; padding:14px; letter-spacing:2px;" />
+      </div>
+      <div id="edit-feedback" class="hidden text-center mb-4 text-red-600 font-semibold" style="font-size:18px;"></div>
+      <div class="flex gap-3">
+        <button onclick="closeEditModal()"
+          class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold rounded-xl transition-colors"
+          style="font-size:20px; min-height:60px;">Cancel</button>
+        <button id="edit-save-btn" onclick="saveEdit()"
+          class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-colors"
+          style="font-size:20px; min-height:60px;">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ── Init ─────────────────────────────────────────────────────────────────
+    const { createClient } = supabase;
+    const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON);
+
+    let currentUser     = null;
+    let bpChart         = null;
+    let activeGraphDays = 7;
+
+    // ── Auth ─────────────────────────────────────────────────────────────────
+    sb.auth.onAuthStateChange((_event, session) => {
+      if (session) {
+        currentUser = session.user;
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('app-screen').classList.remove('hidden');
+      } else {
+        currentUser = null;
+        document.getElementById('login-screen').classList.remove('hidden');
+        document.getElementById('app-screen').classList.add('hidden');
+      }
+    });
+
+    document.getElementById('send-link-btn').addEventListener('click', async () => {
+      const email = document.getElementById('email').value.trim();
+      if (!email) { showLoginMsg('Please enter your email.', 'error'); return; }
+
+      const btn = document.getElementById('send-link-btn');
+      btn.disabled = true; btn.textContent = 'Sending…';
+      clearLoginMsg();
+
+      const { error } = await sb.auth.signInWithOtp({
+        email,
+        options: { emailRedirectTo: CONFIG.REDIRECT_URL },
+      });
+
+      btn.disabled = false; btn.textContent = 'Send Magic Link';
+      error
+        ? showLoginMsg('Could not send link: ' + error.message, 'error')
+        : showLoginMsg('Magic link sent! Check your email.', 'success');
+    });
+
+    // ── Tabs ─────────────────────────────────────────────────────────────────
+    function showTab(tab) {
+      ['log', 'history', 'graph'].forEach(t => {
+        document.getElementById(`panel-${t}`).classList.toggle('hidden', t !== tab);
+        document.getElementById(`tab-${t}`).className =
+          `flex-1 font-bold py-4 transition-colors ${t === tab ? 'tab-active' : 'tab-inactive'}`;
+      });
+      if (tab === 'history') loadHistory();
+      if (tab === 'graph')   loadGraph();
+    }
+
+    // ── Log: save ────────────────────────────────────────────────────────────
+    document.getElementById('bp-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearLogFeedback();
+
+      const sys = parseInt(document.getElementById('sys').value.trim(), 10);
+      const dia = parseInt(document.getElementById('dia').value.trim(), 10);
+      const err = validate(sys, dia);
+      if (err) { showLogFeedback(err, 'error'); return; }
+
+      const btn = document.getElementById('save-btn');
+      btn.disabled = true; btn.textContent = 'Saving…';
+
+      const { error } = await sb.from('bp_logs').insert({
+        systolic: sys, diastolic: dia, user_id: currentUser.id,
+      });
+
+      btn.disabled = false; btn.textContent = 'Save Reading';
+
+      if (error) {
+        showLogFeedback(error.message || 'Something went wrong.', 'error');
+      } else {
+        document.getElementById('bp-form').reset();
+        showLogFeedback('Saved!', 'success');
+        setTimeout(clearLogFeedback, 4000);
+      }
+    });
+
+    // ── History: load ────────────────────────────────────────────────────────
+    async function loadHistory() {
+      const loading = document.getElementById('history-loading');
+      const empty   = document.getElementById('history-empty');
+      const list    = document.getElementById('history-list');
+      loading.classList.remove('hidden');
+      empty.classList.add('hidden');
+      list.innerHTML = '';
+
+      const { data, error } = await sb
+        .from('bp_logs')
+        .select('*')
+        .order('recorded_at', { ascending: false });
+
+      loading.classList.add('hidden');
+
+      if (error || !data || !data.length) {
+        empty.classList.remove('hidden');
+        return;
+      }
+
+      data.forEach(row => {
+        const d = new Date(row.recorded_at);
+        const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+        const card = document.createElement('div');
+        card.id = `row-${row.id}`;
+        card.className = 'bg-white rounded-2xl shadow-sm p-4 flex items-center justify-between gap-3';
+        card.innerHTML = `
+          <div class="flex-1 min-w-0">
+            <div class="text-gray-400" style="font-size:14px;">${dateStr} · ${timeStr}</div>
+            <div class="font-bold mt-1" style="font-size:24px;">
+              <span class="text-red-500">${row.systolic}</span>
+              <span class="text-gray-300 mx-1">/</span>
+              <span class="text-blue-500">${row.diastolic}</span>
+              <span class="text-gray-400 font-normal ml-1" style="font-size:14px;">mmHg</span>
+            </div>
+          </div>
+          <div class="flex gap-2 flex-shrink-0">
+            <button onclick="openEditModal(${row.id}, ${row.systolic}, ${row.diastolic})"
+              class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl px-4"
+              style="font-size:16px; min-height:48px;">Edit</button>
+            <button onclick="deleteReading(${row.id})"
+              class="bg-red-50 hover:bg-red-100 text-red-500 font-bold rounded-xl px-4"
+              style="font-size:16px; min-height:48px;">Del</button>
+          </div>
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    // ── History: delete ───────────────────────────────────────────────────────
+    async function deleteReading(id) {
+      if (!confirm('Delete this reading?')) return;
+      const { error } = await sb.from('bp_logs').delete().eq('id', id);
+      if (error) { alert('Could not delete. Please try again.'); return; }
+      document.getElementById(`row-${id}`)?.remove();
+      if (!document.getElementById('history-list').children.length) {
+        document.getElementById('history-empty').classList.remove('hidden');
+      }
+    }
+
+    // ── Edit Modal ────────────────────────────────────────────────────────────
+    function openEditModal(id, sys, dia) {
+      document.getElementById('edit-id').value  = id;
+      document.getElementById('edit-sys').value = sys;
+      document.getElementById('edit-dia').value = dia;
+      document.getElementById('edit-feedback').classList.add('hidden');
+      document.getElementById('edit-modal').classList.remove('hidden');
+    }
+
+    function closeEditModal() {
+      document.getElementById('edit-modal').classList.add('hidden');
+    }
+
+    async function saveEdit() {
+      const id  = document.getElementById('edit-id').value;
+      const sys = parseInt(document.getElementById('edit-sys').value.trim(), 10);
+      const dia = parseInt(document.getElementById('edit-dia').value.trim(), 10);
+
+      const err = validate(sys, dia);
+      if (err) {
+        const fb = document.getElementById('edit-feedback');
+        fb.textContent = err; fb.classList.remove('hidden');
+        return;
+      }
+
+      const btn = document.getElementById('edit-save-btn');
+      btn.disabled = true; btn.textContent = 'Saving…';
+
+      const { error } = await sb.from('bp_logs').update({ systolic: sys, diastolic: dia }).eq('id', id);
+
+      btn.disabled = false; btn.textContent = 'Save';
+
+      if (error) {
+        const fb = document.getElementById('edit-feedback');
+        fb.textContent = error.message || 'Could not save.';
+        fb.classList.remove('hidden');
+      } else {
+        closeEditModal();
+        loadHistory();
+      }
+    }
+
+    // ── Graph ─────────────────────────────────────────────────────────────────
+    function setDuration(days) {
+      activeGraphDays = days;
+      [7, 30, 90, null].forEach(d => {
+        const id  = d === null ? 'dur-all' : `dur-${d}`;
+        const btn = document.getElementById(id);
+        btn.className = `flex-1 rounded-xl py-3 font-bold transition-colors ${d === days ? 'dur-active' : 'dur-inactive'}`;
+      });
+      loadGraph();
+    }
+
+    async function loadGraph() {
+      let query = sb.from('bp_logs').select('systolic, diastolic, recorded_at').order('recorded_at');
+      if (activeGraphDays !== null) {
+        const since = new Date();
+        since.setDate(since.getDate() - activeGraphDays);
+        query = query.gte('recorded_at', since.toISOString());
+      }
+
+      const { data } = await query;
+      const empty  = document.getElementById('graph-empty');
+      const canvas = document.getElementById('bp-chart');
+
+      if (!data || !data.length) {
+        empty.classList.remove('hidden');
+        canvas.classList.add('hidden');
+        if (bpChart) { bpChart.destroy(); bpChart = null; }
+        return;
+      }
+
+      empty.classList.add('hidden');
+      canvas.classList.remove('hidden');
+
+      const labels = data.map(r => {
+        const d = new Date(r.recorded_at);
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      });
+
+      if (bpChart) bpChart.destroy();
+      bpChart = new Chart(canvas, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'Systolic',
+              data: data.map(r => r.systolic),
+              borderColor: '#ef4444',
+              backgroundColor: 'rgba(239,68,68,0.08)',
+              borderWidth: 2.5,
+              pointRadius: 4,
+              tension: 0.3,
+              fill: false,
+            },
+            {
+              label: 'Diastolic',
+              data: data.map(r => r.diastolic),
+              borderColor: '#3b82f6',
+              backgroundColor: 'rgba(59,130,246,0.08)',
+              borderWidth: 2.5,
+              pointRadius: 4,
+              tension: 0.3,
+              fill: false,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: { labels: { font: { size: 15 }, padding: 16 } },
+          },
+          scales: {
+            x: { ticks: { font: { size: 13 }, maxRotation: 45 } },
+            y: { min: 40, ticks: { font: { size: 13 } } },
+          },
+        },
+      });
+    }
+
+    // ── Validation ────────────────────────────────────────────────────────────
+    function validate(sys, dia) {
+      if (isNaN(sys) || isNaN(dia)) return 'Please enter both values.';
+      if (sys < 40 || sys > 250)   return `Systolic must be 40–250 (got ${sys}).`;
+      if (dia < 40 || dia > 250)   return `Diastolic must be 40–250 (got ${dia}).`;
+      return null;
+    }
+
+    // ── Feedback helpers ──────────────────────────────────────────────────────
+    function showLogFeedback(msg, type) {
+      const el = document.getElementById('log-feedback');
+      el.textContent = msg;
+      el.className   = `text-center mt-6 font-bold ${type === 'success' ? 'text-green-600' : 'text-red-600'}`;
+      el.style.fontSize = type === 'success' ? '28px' : '20px';
+      el.classList.remove('hidden');
+    }
+    function clearLogFeedback() {
+      const el = document.getElementById('log-feedback');
+      el.textContent = ''; el.classList.add('hidden');
+    }
+    function showLoginMsg(msg, type) {
+      const el = document.getElementById('login-feedback');
+      el.textContent = msg;
+      el.className   = `text-center mt-6 font-semibold ${type === 'success' ? 'text-green-600' : 'text-red-600'}`;
+      el.style.fontSize = '20px';
+      el.classList.remove('hidden');
+    }
+    function clearLoginMsg() {
+      const el = document.getElementById('login-feedback');
+      el.textContent = ''; el.classList.add('hidden');
+    }
+  </script>
+
+</body>
+</html>
